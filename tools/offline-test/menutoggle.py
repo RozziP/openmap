@@ -109,6 +109,30 @@ class MenuToggleTests(unittest.TestCase):
 
 
 
+class MenuColumnTests(unittest.TestCase):
+    def test_whole_sections_in_order_with_wrapped_labels(self):
+        from lupa.lua51 import LuaRuntime
+        lua = LuaRuntime()
+        split = chunk(PANEL, r"\nlocal function ColumnBreak\(rows, probe\)\n.*?\nend\n")
+        lua.execute("local ROW_H, NOTE_H = 22, 12\n" + split + """
+            local probe = { SetText = function(self, t) self.text = t end }
+            local calls, heights = 0, {}
+            function probe:GetStringHeight() calls = calls + 1 return heights[self.text] or 12 end
+            local rows = {}
+            assert(ColumnBreak(rows, probe) == 0)
+            for i = 1, 24 do
+                rows[#rows + 1] = { "Section " .. i }
+                rows[#rows + 1] = { "Label " .. i, true }
+                if i == 1 then assert(ColumnBreak(rows, probe) == 2) end
+            end
+            calls = 0
+            assert(ColumnBreak(rows, probe) == 24 and calls == 24)
+            rows[2].note = "wrapped note"
+            heights["Label 1"], heights["wrapped note"] = 60, 64
+            assert(ColumnBreak(rows, probe) == 22)
+        """)
+
+
 class MinimapAlwaysTests(unittest.TestCase):
     """The menu's minimap detail slider (Panel.lua's miniRow): the zoom it mixes in from, the other way round, so its far
     right is "Always" (from the whole world, at every zoom: minimapFrom at its least, Close.lua's MINI_FROM[1])."""

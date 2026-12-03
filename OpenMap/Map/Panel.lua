@@ -999,25 +999,43 @@ end
 
 local ROW_H = 22
 local NOTE_H = 12               -- (a row's note, its second line)
+
+-- Keep whole sections in reading order. Measure each label once to find the break nearest half height.
+local function ColumnBreak(rows, probe)
+	local ends, height = {}, 0
+	for i, row in ipairs(rows) do
+		if row[2] then
+			probe:SetText(row[1])
+			height = height + math.max(ROW_H, math.ceil(probe:GetStringHeight() or ROW_H) + 5)
+			if row.note then
+				probe:SetText(row.note)
+				height = height + math.max(NOTE_H, math.ceil(probe:GetStringHeight() or NOTE_H) + 2)
+			end
+		else
+			if i > 1 then ends[#ends + 1] = { i - 1, height } end
+			height = height + 32   -- heading and gap, with the first gap omitted in both columns
+		end
+	end
+	local last, best = #rows, math.huge
+	for _, section in ipairs(ends) do
+		local difference = math.abs(height - 2 * section[2])
+		if difference <= best then last, best = section[1], difference end
+	end
+	return last
+end
+
 local filling = false
 Fill = function()
 	RefreshTiles()
 	local tab = mod.db.menuTab
+	if bodyScroll.lastTab then
+		bodyScroll.positions[bodyScroll.lastTab] = bodyScroll:GetVerticalScroll()
+	end
 	for _, b in ipairs(menu.tabs or {}) do
 		local on = b.key == tab
 		if b.SetSelected then b:SetSelected(on) elseif on then b:LockHighlight() else b:UnlockHighlight() end
 	end
 	local rows = TabRows(Rows(), tab)
-	-- two columns of whole sections, as even as they'll go (each column keeps the sections' order)
-	local sections = {}
-	for _, row in ipairs(rows) do
-		if not row[2] or #sections == 0 then sections[#sections + 1] = {} end
-		local s = sections[#sections]
-		s[#s + 1] = row
-	end
-	-- Measure wrapped rows before distributing sections between the two columns.
-	-- Otherwise a section with long translated labels looks short on paper but
-	-- overlaps another section when actually drawn.
 	local probe = checks.measure
 	if not probe then
 		probe = checks:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
@@ -1026,40 +1044,7 @@ Fill = function()
 	end
 	probe:SetWidth(math.max(60, COL - 72))
 	if probe.SetWordWrap then probe:SetWordWrap(true) end
-	local function LineHeight(value)
-		probe:SetText(value)
-		return math.max(ROW_H, math.ceil(probe:GetStringHeight() or ROW_H) + 5)
-	end
-	local function Height(s)
-		local h = 32  -- section heading and spacing
-		for _, row in ipairs(s) do
-			if row[2] then
-				h = h + LineHeight(row[1])
-				if row.note then
-					probe:SetText(row.note)
-					h = h + math.max(NOTE_H, math.ceil(probe:GetStringHeight() or NOTE_H) + 2)
-				end
-			end
-		end
-		return h
-	end
-	local pick, best = 0, math.huge
-	for mask = 0, 2 ^ #sections - 1 do
-		local a, b, m = 0, 0, mask
-		for _, s in ipairs(sections) do
-			if m % 2 == 1 then b = b + Height(s) else a = a + Height(s) end
-			m = math.floor(m / 2)
-		end
-		-- (the taller column as short as can be; then the left one the taller)
-		local score = math.max(a, b) * 1000 + (a < b and 1 or 0)
-		if score < best then pick, best = mask, score end
-	end
-	local columns = { {}, {} }
-	for _, s in ipairs(sections) do
-		local c = columns[pick % 2 == 1 and 2 or 1]
-		for _, row in ipairs(s) do c[#c + 1] = row end
-		pick = math.floor(pick / 2)
-	end
+	local split = ColumnBreak(rows, probe)
 	checks.heads = checks.heads or {}
 	checks.boxes = checks.boxes or {}
 	for _, it in ipairs(checks.heads) do it:Hide() it.rule:Hide() end
@@ -1069,7 +1054,10 @@ Fill = function()
 	for col = 1, 2 do
 		local y = 0
 		local x0 = (col - 1) * (COL + 16)
-		for _, row in ipairs(columns[col]) do
+		local first, last = 1, split
+		if col == 2 then first, last = split + 1, #rows end
+		for i = first, last do
+			local row = rows[i]
 			if not row[2] then
 				nh = nh + 1
 				local it = checks.heads[nh]
@@ -1174,9 +1162,8 @@ Fill = function()
 	bodyBar:SetMinMaxValues(0, math.max(1, overflow))
 	bodyBar:SetHeight(math.max(24, viewport - 4))
 	bodyBar:SetShown(overflow > 1)
-	local target = mod.db.menuTab ~= bodyScroll.lastTab and 0 or bodyScroll:GetVerticalScroll()
-	bodyScroll.lastTab = mod.db.menuTab
-	target = math.min(overflow, math.max(0, target))
+	local target = math.min(overflow, math.max(0, bodyScroll.positions[tab] or 0))
+	bodyScroll.lastTab = tab
 	bodyBar:SetValue(target)
 	bodyScroll:SetVerticalScroll(target)
 end
@@ -1550,6 +1537,7 @@ function mod:SetupPanel(worldMap)
 	-- Only the contents beneath the tabs scroll; the search, actions and
 	-- tab selection remain visible, including on 1080p and scaled UIs.
 	bodyScroll = CreateFrame("ScrollFrame", nil, menu)
+	bodyScroll.positions = {}
 	bodyScroll:SetPoint("TOPLEFT", PAD, y)
 	bodyScroll:SetWidth(inner - SCROLL_GAP)
 	bodyScroll:SetHeight(100)

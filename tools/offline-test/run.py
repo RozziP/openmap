@@ -215,6 +215,24 @@ steps = L.eval("""function(ns, scenario)
             m.PadQuestiePaths(false)
             m.RefreshGroup()
             m:OpenMenu()
+            -- Each tab keeps its place while moving between the map's settings.
+            local scroll
+            for _, child in ipairs({ OpenMapMenu:GetChildren() }) do
+                if child:IsObjectType("ScrollFrame") then scroll = child break end
+            end
+            local function tab(i)
+                local b = OpenMapMenu.tabs[i]
+                b:GetScript("OnClick")(b)
+            end
+            tab(1)
+            scroll:SetVerticalScroll(45)
+            tab(2)
+            assert(scroll:GetVerticalScroll() == 0, "first visit to Look")
+            scroll:SetVerticalScroll(90)
+            tab(1)
+            assert(scroll:GetVerticalScroll() == 45, "On the map lost its scroll position")
+            tab(2)
+            assert(scroll:GetVerticalScroll() == 90, "Look lost its scroll position")
             m:Refresh()
             m:FindMe()
             m.PadViewOn = was

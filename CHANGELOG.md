@@ -1,5 +1,12 @@
 # OpenMap changelog
 
+## Unreleased
+
+### Improved
+
+- The settings menu remembers where you scrolled on each tab until you reload. Sections read down the left
+  column and then down the right, including sections added by other addons.
+
 ## v0.8.16 (2026-12-03)
 
 ### New
